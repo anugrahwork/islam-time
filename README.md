@@ -103,7 +103,9 @@ Other scripts:
 ```
 islam-time/
 ├── .github/
-│   └── dependabot.yml
+│   ├── dependabot.yml
+│   └── workflows/
+│       └── deploy.yml
 ├── docs/
 │   ├── architecture.md      components, sky phases, CSP, Qibla dial choice
 │   ├── calculation.md       Kemenag parameters, sources, verification
@@ -136,9 +138,13 @@ islam-time/
 ## Deploying to GitHub Pages
 
 The site is built for `https://anugrahwork.github.io/islam-time/` (`base` in
-`vite.config.js`, `start_url` and `scope` in the manifest). Publishing
-needs a Pages workflow and Settings > Pages > Source = "GitHub Actions".
-GitHub serves Pages from a private repository only on paid plans.
+`vite.config.js`, `start_url` and `scope` in the manifest).
+`.github/workflows/deploy.yml` runs on every push to `main` (or by hand):
+it installs with `npm ci`, runs the tests, builds and deploys `dist/`. Its
+actions are pinned to full commit SHAs and each job gets only the
+permissions it needs (`contents: read` to build; `pages: write` and
+`id-token: write` to deploy). It needs Settings > Pages > Source = "GitHub
+Actions". GitHub serves Pages from a private repository only on paid plans.
 
 ## Sources and licenses
 
