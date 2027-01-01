@@ -1,7 +1,7 @@
 // src/components/SettingsPanel.jsx
 // Calculation method, Asr madhab and theme. Saved on this device only.
 
-import { MADHABS, METHODS } from '../services/prayerTimes';
+import { MADHABS, METHODS, methodLabel, resolveMethodId } from '../services/prayerTimes';
 import { PHASE_IDS, PHASE_LABELS } from '../services/sky';
 import Card from './Card';
 import { SlidersIcon } from './Icons';
@@ -9,8 +9,10 @@ import { SlidersIcon } from './Icons';
 const selectClass =
   'mt-1.5 min-h-11 w-full rounded-xl border border-control bg-surface px-3 py-2.5 text-base text-ink';
 
-export default function SettingsPanel({ settings, autoPhase, onChange }) {
+export default function SettingsPanel({ settings, place, autoPhase, onChange }) {
   const method = METHODS.find((m) => m.id === settings.method) ?? METHODS[0];
+  const picked = resolveMethodId(settings.method, place);
+  const pickedLabel = methodLabel(picked);
   return (
     <Card id="settings" title="Settings" icon={SlidersIcon}>
       <div className="mt-4">
@@ -31,8 +33,17 @@ export default function SettingsPanel({ settings, autoPhase, onChange }) {
           ))}
         </select>
         <p id="setting-method-detail" className="mt-1.5 text-xs text-ink-muted">
-          {method.detail}
-          {method.id === 'kemenag' ? '. Matches the official Kemenag schedules.' : '.'}
+          {method.id === 'auto' ? (
+            <>
+              Picks the common method for the country of the place — now {pickedLabel}
+              {place.country ? ` for ${place.country}` : ''}.
+            </>
+          ) : (
+            <>
+              {method.detail}.
+              {method.id === 'kemenag' ? ' Matches the official Kemenag schedules.' : ''}
+            </>
+          )}
         </p>
       </div>
 

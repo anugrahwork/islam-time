@@ -54,8 +54,8 @@ export default function LocationPanel({ place, zone, locating, locationError, on
       <CitySearch onChoose={onChoose} />
 
       <p className="mt-4 text-xs text-ink-muted">
-        Your position is asked for only when you tap the button. It is rounded to about 1 km and kept on this
-        device; the times and the Qibla are calculated here, so it is never sent anywhere.
+        Tap only when you want times for where you are. Your location stays on your device, rounded to about 1 km,
+        and is never sent anywhere.
       </p>
     </Card>
   );
