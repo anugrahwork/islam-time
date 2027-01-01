@@ -1,0 +1,197 @@
+/* src/styles/index.css
+   Tailwind CSS 4, configured here instead of tailwind.config.js. Class names
+   are read from index.html and src/ only. */
+@import 'tailwindcss' source(none);
+@source '../../index.html';
+@source '../**/*.{js,jsx}';
+
+/* The sky palette. App writes the current phase's colours to these custom
+   properties on <html> (src/services/themes.js). Registering them as
+   <color> lets the browser animate between phases; the initial values are
+   the night sky, used until the script runs. */
+@property --sky-1 { syntax: '<color>'; inherits: true; initial-value: #030712; }
+@property --sky-2 { syntax: '<color>'; inherits: true; initial-value: #0b1a3a; }
+@property --sky-3 { syntax: '<color>'; inherits: true; initial-value: #1b2d5c; }
+@property --glow { syntax: '<color>'; inherits: true; initial-value: rgba(110, 140, 230, 0.28); }
+@property --sun-core { syntax: '<color>'; inherits: true; initial-value: #ffe9b0; }
+@property --sun-halo { syntax: '<color>'; inherits: true; initial-value: rgba(255, 200, 120, 0); }
+@property --moon { syntax: '<color>'; inherits: true; initial-value: #fbeecb; }
+@property --mosque { syntax: '<color>'; inherits: true; initial-value: #050b1d; }
+@property --mosque-dome { syntax: '<color>'; inherits: true; initial-value: #081129; }
+@property --mosque-edge { syntax: '<color>'; inherits: true; initial-value: #050b1d; }
+@property --windows { syntax: '<color>'; inherits: true; initial-value: #f1c96b; }
+@property --ground { syntax: '<color>'; inherits: true; initial-value: #050b1d; }
+@property --surface { syntax: '<color>'; inherits: true; initial-value: #0d1733; }
+@property --surface-alt { syntax: '<color>'; inherits: true; initial-value: #15224a; }
+@property --glass { syntax: '<color>'; inherits: true; initial-value: rgba(6, 12, 32, 0.72); }
+@property --border { syntax: '<color>'; inherits: true; initial-value: rgba(170, 190, 255, 0.18); }
+@property --control { syntax: '<color>'; inherits: true; initial-value: rgba(184, 195, 230, 0.75); }
+@property --ink { syntax: '<color>'; inherits: true; initial-value: #f1f4ff; }
+@property --ink-muted { syntax: '<color>'; inherits: true; initial-value: #b8c3e6; }
+@property --accent { syntax: '<color>'; inherits: true; initial-value: #f0c766; }
+@property --accent-ink { syntax: '<color>'; inherits: true; initial-value: #1a1300; }
+@property --ring { syntax: '<color>'; inherits: true; initial-value: #f0c766; }
+@property --ring-track { syntax: '<color>'; inherits: true; initial-value: rgba(255, 255, 255, 0.14); }
+@property --focus { syntax: '<color>'; inherits: true; initial-value: #ffd97a; }
+
+@theme inline {
+  --color-ground: var(--ground);
+  --color-surface: var(--surface);
+  --color-surface-alt: var(--surface-alt);
+  --color-glass: var(--glass);
+  --color-line: var(--border);
+  --color-control: var(--control);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-progress: var(--ring);
+  --color-progress-track: var(--ring-track);
+  --color-focus: var(--focus);
+  --color-mosque: var(--mosque);
+  --color-mosque-dome: var(--mosque-dome);
+  --color-mosque-edge: var(--mosque-edge);
+  --color-windows: var(--windows);
+  --color-moon: var(--moon);
+
+  --font-sans: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-arabic: 'Reem Kufi', 'Noto Kufi Arabic', 'Geeza Pro', 'Segoe UI', sans-serif;
+}
+
+/* Keep hover styles after a tap on touch screens, and the pointer cursor
+   on buttons, as the other apps in this family do. */
+@custom-variant hover (&:hover);
+
+@layer base {
+  button:not(:disabled),
+  [role='button']:not(:disabled),
+  select {
+    cursor: pointer;
+  }
+
+  html {
+    background-color: var(--ground);
+    color: var(--ink);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* One visible focus style everywhere: a solid outline in the phase's
+     focus colour (3:1 or more against every background, see
+     tests/themes.test.js). */
+  :focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 3px;
+  }
+
+  ::selection {
+    background-color: var(--accent);
+    color: var(--accent-ink);
+  }
+}
+
+/* Smooth changes between sky phases. Enabled one frame after the first
+   paint (App sets data-ready), so opening the app does not animate. The
+   sky takes longer than text and panels, which keeps the moment of low
+   contrast in the middle of a light/dark switch short. */
+html[data-ready] {
+  transition-property:
+    --sky-1, --sky-2, --sky-3, --glow, --sun-core, --sun-halo, --moon,
+    --mosque, --mosque-dome, --mosque-edge, --windows, --ground,
+    --surface, --surface-alt, --glass, --border, --control, --ink, --ink-muted,
+    --accent, --accent-ink, --ring, --ring-track, --focus;
+  transition-duration:
+    2.4s, 2.4s, 2.4s, 2.4s, 2.4s, 2.4s, 2.4s,
+    2.4s, 2.4s, 2.4s, 2.4s, 2.4s,
+    1.2s, 1.2s, 1.2s, 1.2s, 1.2s, 1.2s, 1.2s,
+    1.2s, 1.2s, 1.2s, 1.2s, 1.2s;
+  transition-timing-function: ease-in-out;
+}
+
+@layer components {
+  .sky {
+    background-color: var(--sky-2);
+    background-image: linear-gradient(180deg, var(--sky-1) 0%, var(--sky-2) 55%, var(--sky-3) 100%);
+  }
+
+  .sky-glow {
+    background-image: radial-gradient(ellipse 75% 100% at 50% 100%, var(--glow), transparent 72%);
+  }
+
+  .sun {
+    background-image: radial-gradient(circle closest-side, var(--sun-core) 0 42%, var(--sun-halo) 46%, transparent 100%);
+    border-radius: 9999px;
+  }
+
+  /* Sun and moon sit at --x across the sky. On narrow screens the
+     countdown ring fills the middle, so they move out towards the edges. */
+  .sky-x {
+    left: var(--x);
+  }
+
+  @media (max-width: 639px) {
+    .sky-x {
+      left: clamp(11%, calc(50% + (var(--x) - 50%) * 1.5), 89%);
+    }
+
+    .sun {
+      scale: 0.7;
+    }
+  }
+
+  /* Sun, moon and stars glide to their new places when the phase changes. */
+  html[data-ready] .sky-body {
+    transition:
+      left 2.4s ease-in-out,
+      top 2.4s ease-in-out,
+      width 2.4s ease-in-out,
+      height 2.4s ease-in-out,
+      opacity 2.4s ease-in-out;
+  }
+
+  .glass {
+    background-color: var(--glass);
+    -webkit-backdrop-filter: blur(10px) saturate(1.2);
+    backdrop-filter: blur(10px) saturate(1.2);
+    border: 1px solid var(--border);
+  }
+
+  .twinkle {
+    animation: twinkle 4.5s ease-in-out infinite;
+  }
+
+  .countdown-progress {
+    transition: stroke-dashoffset 1s linear;
+  }
+}
+
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* Respect the OS "reduce motion" setting: phases switch instantly, the
+   stars hold still and the countdown ring jumps instead of gliding. */
+@media (prefers-reduced-motion: reduce) {
+  html[data-ready],
+  html[data-ready] .sky-body,
+  .countdown-progress {
+    transition: none;
+  }
+
+  .twinkle {
+    animation: none;
+  }
+}

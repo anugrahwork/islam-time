@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Only this site's own files may load, and the page may not connect
+         anywhere: prayer times, Qibla and city search all run on the device.
+         Trusted Types allow a single policy, which only ever approves this
+         app's own service worker URL (src/main.jsx).
+         vite.config.js removes this tag from the dev server (Vite's dev
+         client needs inline scripts and styles); builds keep it. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'none'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types islam-time-sw"
+    />
+    <meta
+      name="description"
+      content="Islam Time: prayer times and Qibla direction, calculated on your device, in a sky that changes with the prayers. No ads. No account. No tracking."
+    />
+    <meta name="referrer" content="no-referrer" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Islam Time" />
+    <meta
+      property="og:description"
+      content="Prayer times and Qibla direction in a sky that changes with the prayers. No ads. No account. No tracking."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#030712" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Islam Time" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon-180.png" />
+    <title>Islam Time</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>Islam Time calculates prayer times on your device and needs JavaScript to do it.</noscript>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
