@@ -12,7 +12,12 @@ import { isPhase } from './sky';
 
 export const SETTINGS_KEY = 'islam-time:settings';
 export const PLACE_KEY = 'islam-time:place';
-const VERSION = 1;
+// Version 2 introduced "Automatic by country" as the default method.
+// Version 1 entries whose method was the old default (kemenag) — the user
+// never picked it — migrate to 'auto' (which resolves back to Kemenag for
+// Indonesia); other version 1 choices are kept.
+const VERSION = 2;
+const OLD_DEFAULT_METHOD = 'kemenag';
 
 export const DEFAULT_SETTINGS = Object.freeze({
   method: DEFAULT_METHOD,
@@ -53,12 +58,23 @@ export function normalizeSettings(value) {
   };
 }
 
+// A v1 settings entry, brought up to v2: the old default (kemenag, which
+// meant "what Kemenag uses for Indonesia") becomes the new default
+// (automatic by country, which still resolves to Kemenag for Indonesia).
+// An explicit other choice stays, re-validated below.
+function migrateSettings(entry) {
+  const migrated = { ...entry };
+  if (migrated.method === OLD_DEFAULT_METHOD) migrated.method = DEFAULT_SETTINGS.method;
+  return normalizeSettings(migrated);
+}
+
 export function loadSettings() {
   const raw = read(SETTINGS_KEY);
   if (!raw) return { ...DEFAULT_SETTINGS };
   try {
     const entry = JSON.parse(raw);
     if (entry?.version === VERSION) return normalizeSettings(entry);
+    if (entry?.version === 1) return migrateSettings(entry);
   } catch {
     // corrupt JSON; deleted below
   }

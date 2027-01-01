@@ -12,7 +12,7 @@ import useNow from './hooks/useNow';
 import { LocationError, LocationErrorType, findLocation } from './services/geolocation';
 import { formatHijri, formatHijriArabic, hijriDate } from './services/hijri';
 import { DEFAULT_PLACE, placeSpoken, placeSubtitle, placeTitle } from './services/places';
-import { PRAYERS, calculateTimes, methodLabel } from './services/prayerTimes';
+import { PRAYERS, calculateTimes, methodLabel, resolveMethodId } from './services/prayerTimes';
 import { durationWords, formatCountdown, nextEvent, previousEvent, progressBetween, secondsUntil } from './services/schedule';
 import { PHASE_LABELS, skyPhaseAt } from './services/sky';
 import { loadPlace, loadSettings, savePlace, saveSettings } from './services/storage';
@@ -22,11 +22,12 @@ import { addDays, dateKey, formatClock, formatLongDate, zoneLabel, zonedDate } f
 const PRAYER_BY_ID = Object.fromEntries(PRAYERS.map((p) => [p.id, p]));
 
 // Yesterday, today and tomorrow at the place, for the countdown across
-// midnight and the ring before Fajr.
-function daysFor(place, todayKey, settings) {
+// midnight and the ring before Fajr. `method` is the concrete method:
+// "Automatic by country" is resolved before this is called.
+function daysFor(place, todayKey, method, madhab) {
   const [year, month, day] = todayKey.split('-').map(Number);
   const today = { year, month, day };
-  const opts = { method: settings.method, madhab: settings.madhab };
+  const opts = { method, madhab };
   return {
     today,
     yesterdayTimes: calculateTimes(place, addDays(today, -1), opts),
@@ -38,8 +39,8 @@ function daysFor(place, todayKey, settings) {
 const nextKeyOf = (next) => `${next.id}|${next.time.getTime()}`;
 
 // The next time at a place: { key, text: "Next prayer: Asr at 15:35." }
-function describeNext(place, settings, now = new Date()) {
-  const d = daysFor(place, dateKey(zonedDate(now, place.timeZone)), settings);
+function describeNext(place, method, madhab, now = new Date()) {
+  const d = daysFor(place, dateKey(zonedDate(now, place.timeZone)), method, madhab);
   const next = nextEvent(now, d.todayTimes, d.tomorrowTimes);
   const when = `${formatClock(next.time, place.timeZone)}${next.day === 'tomorrow' ? ' tomorrow' : ''}`;
   const text =
@@ -61,12 +62,21 @@ export default function App() {
   nowRef.current = now;
 
   const todayKey = dateKey(zonedDate(now, place.timeZone));
-  const days = useMemo(() => daysFor(place, todayKey, settings), [place, todayKey, settings]);
+  // The concrete method behind the setting: "Automatic by country" resolves
+  // through the place's country (offline, from the bundled place data or the
+  // nearest-country grid for "My location").
+  const method = useMemo(() => resolveMethodId(settings.method, place), [settings.method, place]);
+  // What the automatic method resolved to on the last render, for the
+  // handlers that must know whether a place change also changed the method.
+  const methodRef = useRef(method);
+  methodRef.current = method;
+  const methodText = settings.method === 'auto' ? `Automatic by country (now: ${methodLabel(method)})` : methodLabel(settings.method);
+  const days = useMemo(() => daysFor(place, todayKey, method, settings.madhab), [place, todayKey, method, settings.madhab]);
   const next = nextEvent(now, days.todayTimes, days.tomorrowTimes);
   const previous = previousEvent(now, days.todayTimes, days.yesterdayTimes);
   const autoPhase = skyPhaseAt(now, days.todayTimes);
   const phase = settings.theme === 'auto' ? autoPhase : settings.theme;
-  const hijri = useMemo(() => hijriDate(days.today, settings.method), [days.today, settings.method]);
+  const hijri = useMemo(() => hijriDate(days.today, method), [days.today, method]);
   const zone = zoneLabel(now, place.timeZone);
   const waitSeconds = secondsUntil(now, next.time);
 
@@ -99,10 +109,10 @@ export default function App() {
   const announcedNext = useRef(nextKey);
   useEffect(() => {
     if (announcedNext.current === nextKey) return;
-    const described = describeNext(place, settings, now);
+    const described = describeNext(place, method, settings.madhab, now);
     announcedNext.current = nextKey;
     announce(described.text);
-  }, [nextKey, place, settings, now, announce]);
+  }, [nextKey, place, method, settings.madhab, now, announce]);
 
   const choosePlace = useCallback(
     (newPlace) => {
@@ -112,9 +122,13 @@ export default function App() {
       setLocationError(null);
       setPlace(newPlace);
       savePlace(newPlace);
-      const described = describeNext(newPlace, settings, nowRef.current);
+      // The automatic method may change with the new place's country; if it
+      // did, always name what is now in effect.
+      const newMethod = resolveMethodId(settings.method, newPlace);
+      const described = describeNext(newPlace, newMethod, settings.madhab, nowRef.current);
       announcedNext.current = described.key;
-      announce(`Location set to ${placeSpoken(newPlace)}. ${described.text}`);
+      const methodNow = settings.method === 'auto' && newMethod !== methodRef.current ? `, using ${methodLabel(newMethod)}` : '';
+      announce(`Location set to ${placeSpoken(newPlace)}${methodNow}. ${described.text}`);
     },
     [announce, settings]
   );
@@ -146,9 +160,18 @@ export default function App() {
       setSettings(updated);
       saveSettings(updated);
       if (patch.method || patch.madhab) {
-        const described = describeNext(place, updated, nowRef.current);
+        const newMethod = resolveMethodId(updated.method, place);
+        const described = describeNext(place, newMethod, updated.madhab, nowRef.current);
         announcedNext.current = described.key;
-        const what = patch.method ? methodLabel(updated.method) : updated.madhab === 'hanafi' ? 'Hanafi Asr' : 'standard Asr';
+        let what;
+        if (patch.method) {
+          what =
+            updated.method === 'auto'
+              ? `Automatic by country (now: ${methodLabel(newMethod)} for ${place.country || 'this place'})`
+              : methodLabel(updated.method);
+        } else {
+          what = updated.madhab === 'hanafi' ? 'Hanafi Asr' : 'standard Asr';
+        }
         announce(`Times recalculated with ${what}. ${described.text}`);
       }
     },
@@ -204,7 +227,7 @@ export default function App() {
         <div className="mx-auto grid max-w-6xl gap-4 px-4 pt-4 pb-8 sm:px-6 lg:grid-cols-2 lg:gap-6">
           <Card id="times" title="Prayer times today" icon={ClockIcon}>
             <p className="mt-1 text-sm text-ink-muted">
-              {placeTitle(place)} · {zone} · {methodLabel(settings.method)}
+              {placeTitle(place)} · {zone} · {methodText}
             </p>
             <PrayerList
               times={days.todayTimes}
@@ -231,7 +254,7 @@ export default function App() {
             onChoose={choosePlace}
           />
 
-          <SettingsPanel settings={settings} autoPhase={autoPhase} onChange={changeSettings} />
+          <SettingsPanel settings={settings} place={place} autoPhase={autoPhase} onChange={changeSettings} />
         </div>
 
         {/* One polite message at a time for screen readers. */}
@@ -247,7 +270,11 @@ export default function App() {
           <a className="font-semibold text-accent underline underline-offset-2" href="https://github.com/batoulapps/adhan-js">
             adhan
           </a>
-          . Kemenag RI method, regions and Hijri calendar from{' '}
+          . City data from{' '}
+          <a className="font-semibold text-accent underline underline-offset-2" href="https://www.geonames.org/copyright.html">
+            GeoNames
+          </a>{' '}
+          (CC BY 4.0). Kemenag RI method, regions and Hijri calendar from{' '}
           <a className="font-semibold text-accent underline underline-offset-2" href="https://sihat.kemenag.go.id/">
             SIHAT, Kementerian Agama RI
           </a>

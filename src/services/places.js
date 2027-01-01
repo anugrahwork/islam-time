@@ -1,8 +1,10 @@
 // src/services/places.js
 //
 // A place is what the times are calculated for:
-//   { kind: 'region', id, name, region, country, latitude, longitude, timeZone }
+//   { kind: 'region', id, name, region, country, countryCode, latitude, longitude, timeZone }
 //     one of Indonesia's kabupaten/kota, with Kemenag's own coordinates
+//   { kind: 'city', id, name, region, country, countryCode, latitude, longitude, timeZone }
+//     a city anywhere in the world, from the GeoNames-based search
 //   { kind: 'location', name, latitude, longitude, timeZone }
 //     the device's position, rounded to 2 decimals, from "Use my location"
 
@@ -16,6 +18,7 @@ export const DEFAULT_PLACE = Object.freeze({
   name: 'Kota Batam',
   region: 'Kepulauan Riau',
   country: 'Indonesia',
+  countryCode: 'ID',
   latitude: 1.12647,
   longitude: 104.05296,
   timeZone: 'Asia/Jakarta',
@@ -48,13 +51,18 @@ export function normalizePlace(place) {
   if (!place || typeof place !== 'object') return null;
   if (!isLatitude(place.latitude) || !isLongitude(place.longitude) || !isValidTimeZone(place.timeZone)) return null;
   if (place.kind === 'location') return locationPlace(place.latitude, place.longitude, place.timeZone);
-  if (place.kind === 'region' && Number.isInteger(place.id) && shortText(place.name)) {
+  const idOk =
+    place.kind === 'region' ? Number.isInteger(place.id) : place.kind === 'city' && shortText(place.id);
+  if (idOk && shortText(place.name)) {
+    const countryCode = typeof place.countryCode === 'string' && /^[A-Z]{2}$/.test(place.countryCode) ? place.countryCode : '';
+    const extra = place.kind === 'city' ? { id: place.id.trim() } : { id: place.id };
     return {
-      kind: 'region',
-      id: place.id,
+      kind: place.kind,
+      ...extra,
       name: place.name.trim(),
       region: shortText(place.region) ? place.region.trim() : '',
       country: shortText(place.country) ? place.country.trim() : '',
+      countryCode,
       latitude: place.latitude,
       longitude: place.longitude,
       timeZone: place.timeZone,

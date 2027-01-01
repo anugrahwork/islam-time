@@ -5,9 +5,13 @@ Prayer times are calculated in the browser with [adhan](https://github.com/batou
 coordinates and the date go in, six times come out. There is no prayer-times
 API, so the app works the same offline.
 
-The default method reproduces the official schedules of Kementerian Agama
-Republik Indonesia (Kemenag RI). This page lists the parameters, where the
-official numbers come from, and how closely the app matches them.
+The default method is **Automatic by country**: the most common method for
+the place's country, resolved on the device and always named on the page.
+For Indonesia it resolves to the method that reproduces the official
+schedules of Kementerian Agama Republik Indonesia (Kemenag RI). This page
+lists the Kemenag parameters, where the official numbers come from, how
+closely the app matches them, and how the automatic per-country defaults
+are chosen.
 
 ## Official source
 
@@ -142,6 +146,55 @@ from the nearest latitude where the Sun still rises and sets (adhan's
 minute offsets can even put Terbit before Subuh. The countdown always has a
 next time to show (tested for Tromsø in June).
 
+## Automatic by country
+
+The default setting resolves to the common method of the place's country
+and always names the method it picked (the times card, the settings detail
+and the screen-reader announcements say "Automatic by country (now:
+…)", and switching places says when the picked method changes). The choice
+follows two documented sources:
+
+1. **PrayTimes.org's "Calculation Methods" region table**
+   (<https://praytimes.org/docs/methods>), the widely used reference
+   recommendation: Muslim World League for Europe, the Far East and parts
+   of the US; ISNA for North America; the Egyptian General Authority of
+   Survey for Africa, Syria and Lebanon; Umm al-Qura for the Arabian
+   Peninsula; Karachi for Pakistan, Afghanistan, Bangladesh and India;
+   Tehran for Iran.
+2. **adhan's method notes** (<https://github.com/batoulapps/adhan-js>,
+   `METHODS.md`), which document a national method for several countries
+   and recommend the Moonsighting Committee where neither region fits
+   well, i.e. "recommended for North America and the UK".
+
+Where adhan ships an official national method for a country on the region
+list, it wins; where the region table names a method for a group, the
+group's countries use it.
+
+| Country (ISO 3166-1 alpha-2) | Automatic method | Source |
+|---|---|---|
+| Indonesia (ID) | **Kemenag RI** | this project; official schedules above |
+| Singapore (SG), Malaysia (MY) | MUIS (Singapore) | adhan: used in Singapore and Malaysia |
+| Türkiye (TR) | Diyanet | adhan: Diyanet |
+| United Arab Emirates (AE) | Dubai | adhan: used in the UAE |
+| Qatar (QA) | Qatar | adhan |
+| Kuwait (KW) | Kuwait | adhan |
+| United Kingdom (GB) | Moonsighting Committee | adhan: recommended for the UK |
+| United States (US), Canada (CA) | ISNA | PrayTimes region table (adhan prefers Moonsighting there as well) |
+| Iran (IR) | Tehran | PrayTimes region table |
+| Pakistan (PK), Afghanistan (AF), Bangladesh (BD), India (IN) | Karachi | PrayTimes region table |
+| Egypt (EG) | Egyptian General Authority | PrayTimes region table |
+| Syria (SY), Lebanon (LB) | Egyptian General Authority | PrayTimes region table |
+| Saudi Arabia (SA) | Umm al-Qura, Makkah | PrayTimes region table |
+| everywhere else | Muslim World League | PrayTimes region table (Europe, Far East, default) |
+
+The country itself comes from the place: the Kemenag regions and world
+cities carry their ISO code, and "My location" resolves through the
+bundled 1°×1° nearest-country grid (`src/services/countryLookup.js`), so
+the automatic method works offline there too; near borders the grid can
+report the neighbouring country when its big cities are nearest, and the
+neighbouring methods usually agree. Any method stays available in
+Settings and overrides Automatic.
+
 ## Asr madhab
 
 "Standard" is the Shafi'i, Maliki and Hanbali rule (shadow equal to the
@@ -159,7 +212,8 @@ the results are formatted in the place's zone.
 
 ## Hijri date
 
-With the Kemenag method the Hijri date follows Kalender Hijriah Indonesia
+With the Kemenag method (the one Automatic by country picks for Indonesia)
+the Hijri date follows Kalender Hijriah Indonesia
 as SIHAT publishes it (<https://sihat.kemenag.go.id/kalender-hijriah>),
 stored in `src/data/hijri-kemenag.js` for 1445–1500 H (19 July 2023 to
 16 November 2077):
@@ -190,9 +244,30 @@ and Jakarta the two agree to better than 0.0001°.
 | Kota Adm. Jakarta Pusat | 295.15° (295° 08′ 51″) | 7,916 km |
 
 `tests/qibla.test.js` checks both against SIHAT's formula and against the
-well-known bearings of New York (58.5°) and London (119.0°). The dial and the
-reasons for not using the device compass are described in
-`docs/architecture.md`.
+well-known bearings of New York (58.5°) and London (119.0°). The dial and
+the live compass are described in `docs/architecture.md`.
+
+## Magnetic declination: the compass's correction
+
+The live compass turns a phone's magnetic heading into a true-north
+heading with the **World Magnetic Model 2025** (WMM2025), the joint model
+of NOAA's National Centers for Environmental Information and the British
+Geological Survey, valid 2025–2030. The implementation
+(`src/services/magneticDeclination.js`) is a direct port of NOAA's
+spherical-harmonic synthesis to degree 12 with the official coefficient
+file (header "2025.0 WMM-2025 11/13/2024"); dates outside the model's
+window are clamped to it, as the official software does with a warning.
+
+The tests keep the official files byte-for-byte in
+`tests/fixtures/wmm2025/` and reproduce **all 112 official test values**
+NOAA publishes with the model — 100 points printed to six decimals plus
+the 12 published rounded points — with declination within 0.005° and the
+other components within the print precision. The app computes declination
+at sea level, the same as a phone in a hand; the 100-point set covers
+altitudes from 0 to 600 km, so any phones' heights are inside the
+validated envelope. At the places the app opens on (Batam, Jakarta Pusat)
+the 2027 declination is a few tenths of a degree east of north, which is
+exactly the correction applied to non-absolute sensor readings.
 
 ## Appendix: every one-minute difference
 

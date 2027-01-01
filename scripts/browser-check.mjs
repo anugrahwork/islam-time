@@ -7,9 +7,14 @@
 //     outline on every Tab stop
 //   - prefers-reduced-motion: no animations or transitions
 //   - "Use my location" allowed and denied
-//   - offline: install, go offline, reload and open a new tab
-// Screenshots go to docs/screenshots/ (dawn, day, sunset, night) and, for
-// all phases, to the folder in SCREENSHOT_DIR if set.
+//   - the live Qibla compass: no permission on load; iOS grant/deny and an
+//     unsupported platform; the dial rotates to the heading, reaches the
+//     "facing the Qibla" state, and stop() frees the sensor (leak sweep);
+//     screenshots of the live compass at desktop and 320 px
+//   - offline: install, go offline, reload and open a new tab, then search
+//     worldwide (London, Makkah, Batam) with no network
+// Screenshots go to docs/screenshots/ (dawn, day, sunset, night and the
+// live compass) and, for all phases, to the folder in SCREENSHOT_DIR if set.
 //
 //   npm run build && npm run check:browser
 //
@@ -360,6 +365,161 @@ async function geolocationChecks(browser) {
   await denied.close();
 }
 
+// A fake iOS-style DeviceOrientationEvent installed before the app scripts
+// run: requestPermission answers `permission`, and window.__fireCompass
+// dispatches deviceorientation readings with the given properties.
+const FAKE_COMPASS = (permission) => {
+  window.__compassPermissionCalls = 0;
+  window.__compassPermissionAnswer = permission;
+  window.__fireCompass = (props) => {
+    const event = new Event('deviceorientation');
+    for (const [key, value] of Object.entries(props)) Object.defineProperty(event, key, { value });
+    window.dispatchEvent(event);
+  };
+  const DOE = class {
+    static requestPermission() {
+      window.__compassPermissionCalls += 1;
+      return Promise.resolve(permission);
+    }
+  };
+  Object.defineProperty(window, 'DeviceOrientationEvent', { value: DOE, configurable: true });
+};
+
+async function compassChecks(browser) {
+  // Granted (iOS): no prompt on load, the dial goes live on tap, turns and
+  // screenshots freeze a live state; stop() frees the sensor listener.
+  const context = await browser.newContext({
+    viewport: VIEWPORTS.desktop,
+    timezoneId: 'Asia/Jakarta',
+    serviceWorkers: 'block',
+  });
+  await context.addInitScript(WATCH_CSP);
+  // Playwright hands the init script its arg verbatim: the string, not an array.
+  await context.addInitScript(FAKE_COMPASS, 'granted');
+  let page = await context.newPage();
+  const log = watchPage(page);
+  await page.clock.setFixedTime(new Date(PHASE_TIMES.day));
+  await page.goto(URL_APP, { waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-prayer="isha"]');
+  const dial = page.locator('[data-qibla-dial]');
+  check((await page.evaluate(() => window.__compassPermissionCalls)) === 0, 'compass: no permission asked on page load');
+  check((await dial.getAttribute('data-live')) === null, 'compass: the dial is static until tapped');
+
+  await page.getByRole('button', { name: 'Use phone compass' }).click();
+  await page.waitForFunction(() => window.__compassPermissionCalls === 1);
+  await page.evaluate(() => window.__fireCompass({ webkitCompassHeading: 250, alpha: 250, absolute: false }));
+  await dial.waitFor({ state: 'attached' });
+  try {
+    await page.waitForFunction(() => document.querySelector('[data-qibla-dial]')?.getAttribute('data-live') === 'true', null, { timeout: 8000 });
+  } catch (error) {
+    const diag = await page.evaluate(() => ({
+      status: document.querySelector('[data-status]')?.getAttribute('data-status') ?? null,
+      statusText: document.querySelector('[data-status]')?.textContent ?? null,
+      buttons: [...document.querySelectorAll('button')].map((b) => b.textContent.trim()),
+      permissionCalls: window.__compassPermissionCalls,
+      permissionAnswer: window.__compassPermissionAnswer,
+      live: document.querySelector('[data-qibla-dial]')?.getAttribute('data-live') ?? null,
+      heading: document.querySelector('[data-qibla-dial]')?.getAttribute('data-heading') ?? null,
+    }));
+    console.log('compass diag:', JSON.stringify(diag, null, 2));
+    console.log('compass console:', log.console.join(' | '));
+    throw error;
+  }
+  check((await dial.getAttribute('data-heading')) === '250.0', 'compass: iOS granted, heading 250° rotates the dial');
+  check((await page.getByText(/Phone heading 250° true north/).isVisible()), 'compass: live heading is named on the page');
+
+  // Facing the Qibla at Kota Batam (bearing 293.08°).
+  await page.evaluate(() => window.__fireCompass({ webkitCompassHeading: 293.08, alpha: 293.08, absolute: false }));
+  await page.getByText('You are facing the Qibla.').waitFor();
+  check(true, 'compass: facing the Qibla state');
+  await page.screenshot({ path: path.join(DOC_SHOTS, 'qibla-live-desktop.png'), animations: 'disabled' });
+  await page.locator('#qibla').screenshot({ path: path.join(DOC_SHOTS, 'qibla-live-card.png'), animations: 'disabled' });
+  if (EXTRA_SHOTS) await page.screenshot({ path: path.join(EXTRA_SHOTS, 'qibla-live-desktop.png'), animations: 'disabled' });
+
+  // Stop: the sensor listener is removed, so later readings change nothing.
+  await page.getByRole('button', { name: 'Stop compass' }).click();
+  await page.getByRole('button', { name: 'Use phone compass' }).waitFor();
+  await page.evaluate(() => window.__fireCompass({ webkitCompassHeading: 100, alpha: 100, absolute: false }));
+  check((await dial.getAttribute('data-live')) === null, 'compass: stop() ends readings, and the dial is static again');
+
+  // Start/stop three times: nothing accumulates (leak sweep).
+  for (let i = 0; i < 3; i++) {
+    await page.getByRole('button', { name: 'Use phone compass' }).click();
+    const expectedCalls = 2 + i;
+    try {
+      await page.waitForFunction((expected) => window.__compassPermissionCalls === expected, expectedCalls, { timeout: 5000 });
+    } catch (error) {
+      const diag = await page.evaluate(() => ({
+        permissionCalls: window.__compassPermissionCalls,
+        status: document.querySelector('[data-status]')?.getAttribute('data-status') ?? null,
+        buttons: [...document.querySelectorAll('button')].map((b) => b.textContent.trim()),
+      }));
+      console.log('loop diag i=', i, JSON.stringify(diag));
+      throw error;
+    }
+    await page.evaluate((heading) => window.__fireCompass({ webkitCompassHeading: heading, alpha: heading, absolute: false }), 300 - i);
+    await page.waitForFunction(() => document.querySelector('[data-qibla-dial]')?.getAttribute('data-live') === 'true');
+    await page.getByRole('button', { name: 'Stop compass' }).click();
+    await page.getByRole('button', { name: 'Use phone compass' }).waitFor();
+  }
+  check(true, 'compass: three start/stop cycles with no errors');
+  check((await page.evaluate(() => window.__csp)).length === 0, 'compass: 0 CSP violations');
+  // The one warning is Playwright's own: it blocks the service-worker
+  // registration in this context on purpose.
+  const ownWarnings = log.console.filter((m) => m.includes('Service Worker registration blocked'));
+  const appWarnings = log.console.filter((m) => !m.includes('Service Worker registration blocked'));
+  check(appWarnings.length === 0, 'compass: no console errors or warnings (beyond Playwright blocking the worker)', ownWarnings.length ? ownWarnings.join('; ') : '');
+  check(log.external.length === 0, 'compass: no requests to other origins', log.external.join(', '));
+
+  // The same flow fits the 320 px phone viewport, and its screenshot is kept.
+  const mobile = await browser.newContext({ viewport: VIEWPORTS.mobile, timezoneId: 'Asia/Jakarta', serviceWorkers: 'block' });
+  await mobile.addInitScript(WATCH_CSP);
+  await mobile.addInitScript(FAKE_COMPASS, 'granted');
+  const mp = await mobile.newPage();
+  await mp.clock.setFixedTime(new Date(PHASE_TIMES.day));
+  await mp.goto(URL_APP, { waitUntil: 'networkidle' });
+  await mp.getByRole('button', { name: 'Use phone compass' }).click();
+  await mp.waitForFunction(() => window.__compassPermissionCalls === 1);
+  await mp.evaluate(() => window.__fireCompass({ webkitCompassHeading: 293.08, alpha: 293.08, absolute: false }));
+  await mp.getByText('You are facing the Qibla.').waitFor();
+  const overflow = await mp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check(overflow <= 0, 'compass @ mobile: no horizontal scrolling at 320 px', `scrollWidth - width = ${overflow}`);
+  await mp.screenshot({ path: path.join(DOC_SHOTS, 'qibla-live-mobile.png'), animations: 'disabled' });
+  if (EXTRA_SHOTS) await mp.screenshot({ path: path.join(EXTRA_SHOTS, 'qibla-live-mobile.png'), animations: 'disabled' });
+  await mobile.close();
+  await context.close();
+
+  // Denied (iOS): a friendly message, the dial stays fixed.
+  const denied = await browser.newContext({ viewport: VIEWPORTS.mobile, timezoneId: 'Asia/Jakarta', serviceWorkers: 'block' });
+  await denied.addInitScript(FAKE_COMPASS, 'denied');
+  let dp = await denied.newPage();
+  await dp.clock.setFixedTime(new Date(PHASE_TIMES.day));
+  await dp.goto(URL_APP, { waitUntil: 'networkidle' });
+  await dp.getByRole('button', { name: 'Use phone compass' }).click();
+  await dp.locator('[data-status="denied"]').waitFor();
+  check((await dp.locator('[data-status="denied"]').textContent()).includes('permission was denied'), 'compass denied: friendly message');
+  check((await dp.locator('[data-qibla-dial]').getAttribute('data-live')) === null, 'compass denied: dial stays fixed');
+  await denied.close();
+
+  // Unsupported: a page with no DeviceOrientationEvent at all (a plain
+  // desktop browser without motion sensors).
+  const unsupported = await browser.newContext({ viewport: VIEWPORTS.desktop, timezoneId: 'Asia/Jakarta', serviceWorkers: 'block' });
+  await unsupported.addInitScript(() => {
+    try {
+      Object.defineProperty(window, 'DeviceOrientationEvent', { value: undefined, configurable: true });
+    } catch {
+      // Not configurable: leave whatever the browser has.
+    }
+  });
+  dp = await unsupported.newPage();
+  await dp.clock.setFixedTime(new Date(PHASE_TIMES.day));
+  await dp.goto(URL_APP, { waitUntil: 'networkidle' });
+  await dp.getByRole('button', { name: 'Use phone compass' }).click();
+  await dp.locator('[data-status="unsupported"]').waitFor();
+  check((await dp.locator('[data-status="unsupported"]').textContent()).includes('no compass sensor'), 'compass unsupported: friendly message');
+  await unsupported.close();
+}
+
 async function offlineCheck(browser) {
   const context = await browser.newContext({ viewport: VIEWPORTS.mobile, timezoneId: 'Asia/Jakarta' });
   await context.addInitScript(WATCH_CSP);
@@ -378,7 +538,7 @@ async function offlineCheck(browser) {
     const cache = await caches.open(keys.find((k) => k.startsWith('islam-time-')));
     return (await cache.keys()).map((r) => new URL(r.url).pathname);
   });
-  check(cached.some((p) => p.includes('regionSearch')), 'offline: city list precached', `${cached.length} files cached`);
+  check(cached.some((p) => p.includes('worldSearch')), 'offline: worldwide city list precached', `${cached.length} files cached`);
 
   await context.setOffline(true);
   await page.reload({ waitUntil: 'load' });
@@ -389,11 +549,28 @@ async function offlineCheck(browser) {
   const reopened = await context.newPage();
   await reopened.goto(URL_APP, { waitUntil: 'load' });
   await reopened.waitForSelector('[data-prayer="isha"]');
-  await reopened.getByRole('combobox', { name: /Search a city/ }).fill('jakarta');
-  await reopened.getByRole('option', { name: /Jakarta Pusat/ }).waitFor();
-  await reopened.getByRole('option', { name: /Jakarta Pusat/ }).click();
-  await reopened.getByText('Kota Administrasi Jakarta Pusat').first().waitFor();
-  check(true, 'offline: reopened in a new tab, city search works');
+  // Worldwide search, offline: an English city, a city in its own script,
+  // and an Indonesian region with Kemenag's coordinates.
+  const combobox = reopened.getByRole('combobox', { name: /Search a city/ });
+  await combobox.fill('london');
+  await reopened.getByRole('option', { name: /London/ }).first().waitFor();
+  await reopened.getByRole('option', { name: /London/ }).first().click();
+  await reopened.getByText(/United Kingdom/).first().waitFor();
+  check(true, 'offline: searching "london" finds London, United Kingdom');
+  const londonMethod = await reopened.getByText(/Automatic by country/).first().textContent();
+  check(/Moonsighting Committee Worldwide/.test(londonMethod), 'offline: automatic method names the picked method for the UK', londonMethod);
+
+  await combobox.fill('makkah');
+  await reopened.getByRole('option', { name: /Makkah/ }).first().waitFor();
+  await reopened.getByRole('option', { name: /Makkah/ }).first().click();
+  await reopened.getByText(/Saudi Arabia/).first().waitFor();
+  check(true, 'offline: searching "makkah" finds Makkah, Saudi Arabia');
+
+  await combobox.fill('batam');
+  await reopened.getByRole('option', { name: /Kota Batam/ }).first().waitFor();
+  await reopened.getByRole('option', { name: /Kota Batam/ }).first().click();
+  await reopened.getByText(/Kepulauan Riau, Indonesia/).first().waitFor();
+  check(true, 'offline: searching "batam" finds the Kemenag Kota Batam');
   const csp = [...(await page.evaluate(() => window.__csp)), ...(await reopened.evaluate(() => window.__csp))];
   check(csp.length === 0, 'offline: 0 CSP violations', csp.join('; '));
   check(log.external.length === 0, 'offline: no requests to other origins', log.external.join(', '));
@@ -411,6 +588,7 @@ try {
   await phaseChecks(browser);
   await reducedMotionCheck(browser);
   await geolocationChecks(browser);
+  await compassChecks(browser);
   await offlineCheck(browser);
 } finally {
   await browser.close();

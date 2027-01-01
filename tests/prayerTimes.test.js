@@ -25,7 +25,10 @@ function compare(regionId) {
   const rows = [];
   for (const [key, line] of Object.entries(region.days)) {
     const official = line.split(' ');
-    const times = calculateTimes(region, parseDate(key));
+    // The Kemenag suite pins down that one method; the app itself resolves
+    // "Automatic by country" to it for Indonesia (see App and
+    // resolveMethodId in prayerTimes.js).
+    const times = calculateTimes(region, parseDate(key), { method: 'kemenag' });
     ORDER.forEach((id, i) => {
       const calculated = formatClock(times[id], region.timeZone);
       rows.push({ key, id, official: official[i], calculated, diff: toMinutes(calculated) - toMinutes(official[i]) });
@@ -91,7 +94,7 @@ describe('Kemenag RI method matches the official SIHAT schedules for 2027', () =
   ])('region %i on %s gives exactly the official times', (id, key, expected) => {
     const region = fixture.regions[id];
     expect(fixture.regions[id].days[key]).toBe(expected);
-    const times = calculateTimes(region, parseDate(key));
+    const times = calculateTimes(region, parseDate(key), { method: 'kemenag' });
     expect(ORDER.map((p) => formatClock(times[p], region.timeZone)).join(' ')).toBe(expected);
   });
 
@@ -108,7 +111,7 @@ describe('Kemenag RI method matches the official SIHAT schedules for 2027', () =
       // The zone change really took effect in this process.
       expect(new Date(2027, 0, 1, 12).getTimezoneOffset()).toBe(offset);
       const region = fixture.regions[2171];
-      const times = calculateTimes(region, { year: 2027, month: 1, day: 1 });
+      const times = calculateTimes(region, { year: 2027, month: 1, day: 1 }, { method: 'kemenag' });
       expect(ORDER.map((p) => formatClock(times[p], region.timeZone)).join(' ')).toBe(region.days['2027-01-01']);
     }
   );
@@ -160,7 +163,7 @@ describe('other methods and the Asr madhab', () => {
   });
 
   it('Muslim World League (Fajr 18°) puts Fajr later than Kemenag (Fajr 20°)', () => {
-    const kemenag = calculateTimes(batam, date);
+    const kemenag = calculateTimes(batam, date, { method: 'kemenag' });
     const mwl = calculateTimes(batam, date, { method: 'mwl' });
     expect(mwl.fajr.getTime()).toBeGreaterThan(kemenag.fajr.getTime());
   });

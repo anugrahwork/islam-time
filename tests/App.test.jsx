@@ -17,6 +17,33 @@ function setGeolocation(getCurrentPosition) {
   return geolocation;
 }
 
+// A fake DeviceOrientationEvent on window, like Safari's: requestPermission
+// answers and deviceorientation events can be fired. Returns { DOE, fire }.
+function fakeIOSCompass(permission = 'granted') {
+  const DOE = class {
+    static requestPermission() {
+      return Promise.resolve(permission);
+    }
+  };
+  Object.defineProperty(window, 'DeviceOrientationEvent', { value: DOE, configurable: true });
+  return { DOE, fire: fireOrientation };
+}
+
+// A fake Android browser: DeviceOrientationEvent without requestPermission,
+// and the absolute-orientation events flag.
+function fakeAndroidCompass() {
+  Object.defineProperty(window, 'DeviceOrientationEvent', { value: class {}, configurable: true });
+  Object.defineProperty(window, 'ondeviceorientationabsolute', { value: null, configurable: true });
+  return { fire: fireOrientation };
+}
+
+// Dispatches a real deviceorientation event whose props the service reads.
+function fireOrientation(props) {
+  const event = new Event('deviceorientation');
+  Object.defineProperties(event, Object.fromEntries(Object.entries(props).map(([k, v]) => [k, { value: v }])));
+  window.dispatchEvent(event);
+}
+
 const rowTimes = () => [...document.querySelectorAll('[data-prayer]')].map((r) => r.lastElementChild.textContent);
 const nextRow = () => document.querySelector('[data-next="true"]')?.dataset.prayer ?? null;
 const liveText = () => document.querySelector('[role="status"][aria-live="polite"]').textContent.trim();
@@ -38,6 +65,8 @@ afterEach(() => {
   localStorage.clear();
   delete window.navigator.geolocation;
   delete document.documentElement.dataset.phase;
+  delete window.DeviceOrientationEvent;
+  delete window.ondeviceorientationabsolute;
 });
 
 describe('first screen', () => {
@@ -190,5 +219,119 @@ describe('city search and settings', () => {
     expect(document.documentElement.dataset.phase).toBe('night');
     expect(document.documentElement.style.getPropertyValue('--sky-1')).toBe('#030712');
     expect(JSON.parse(localStorage.getItem('islam-time:settings')).theme).toBe('night');
+  });
+});
+
+describe('Qibla compass', () => {
+  const dial = () => document.querySelector('[data-qibla-dial]');
+  const compassStatus = () => document.querySelector('[data-status]');
+  const compassButton = () => screen.getByRole('button', { name: /Use phone compass|Stop compass|Starting compass/ });
+
+  it('shows the button and a fixed dial on load, and asks no permission and no sensor data', () => {
+    render(<App />);
+    expect(screen.getByRole('button', { name: 'Use phone compass' })).toBeTruthy();
+    // The dial is static: no live heading attribute.
+    expect(dial().getAttribute('data-live')).toBeNull();
+    expect(dial().getAttribute('aria-label')).toContain('293.1 degrees');
+  });
+
+  it('never calls requestPermission before the button is tapped', async () => {
+    const { DOE } = fakeIOSCompass();
+    const spy = vi.spyOn(DOE, 'requestPermission');
+    render(<App />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('iOS: tapping the button asks, and a webkitCompassHeading spins the dial live', async () => {
+    const { DOE } = fakeIOSCompass('granted');
+    const spy = vi.spyOn(DOE, 'requestPermission');
+    render(<App />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Use phone compass' }));
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      fireOrientation({ webkitCompassHeading: 250.0, alpha: 250.0, absolute: false });
+    });
+    expect(dial().getAttribute('data-live')).toBe('true');
+    expect(dial().getAttribute('data-heading')).toBe('250.0');
+    expect(screen.getByRole('button', { name: 'Stop compass' })).toBeTruthy();
+    expect(screen.getByText(/Phone heading 250° true north/)).toBeTruthy();
+  });
+
+  it('the dial rotation is the live heading and the Qibla is reached when they meet', async () => {
+    fakeIOSCompass('granted');
+    render(<App />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Use phone compass' }));
+    });
+    // Batam's bearing is 293.1°; facing it means "facing the Qibla".
+    await act(async () => {
+      fireOrientation({ webkitCompassHeading: 293.1, alpha: 293.1, absolute: false });
+    });
+    expect(screen.getByText('You are facing the Qibla.')).toBeTruthy();
+    expect(dial().getAttribute('data-heading')).toBe('293.1');
+    // 93° short of the Qibla: turn right.
+    await act(async () => {
+      fireOrientation({ webkitCompassHeading: 200.0, alpha: 200.0, absolute: false });
+    });
+    expect(screen.getByText(/Turn 93° to your right/)).toBeTruthy();
+  });
+
+  it('Android: applies the WMM2025 declination so the arrows meet at the true bearing', async () => {
+    fakeAndroidCompass();
+    render(<App />);
+    const { magneticDeclination } = await import('../src/services/magneticDeclination');
+    const declination = magneticDeclination(1.12647, 104.05296, { date: new Date('2027-01-01T00:00:00Z') });
+    // A magnetic heading pointing at the Qibla reads bearing - declination.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Use phone compass' }));
+      fireOrientation({ alpha: 293.08 + declination, absolute: false });
+    });
+    expect(screen.getByText('You are facing the Qibla.')).toBeTruthy();
+    expect(screen.getByText(/magnetic north corrected/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop compass' }));
+  });
+
+  it('denied: a friendly message and the fixed dial stay', async () => {
+    fakeIOSCompass('denied');
+    render(<App />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Use phone compass' }));
+    });
+    expect(compassStatus().textContent).toMatch(/permission was denied/);
+    expect(compassStatus().getAttribute('data-status')).toBe('denied');
+    expect(dial().getAttribute('data-live')).toBeNull();
+  });
+
+  it('unsupported: a friendly message and the fixed dial stay', async () => {
+    delete window.DeviceOrientationEvent;
+    render(<App />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Use phone compass' }));
+    });
+    expect(compassStatus().textContent).toMatch(/no compass sensor/);
+    expect(compassStatus().getAttribute('data-status')).toBe('unsupported');
+    expect(dial().getAttribute('data-live')).toBeNull();
+  });
+
+  it('unavailable: no readings arrive, the message says so, and a late reading goes live', async () => {
+    fakeAndroidCompass();
+    render(<App />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Use phone compass' }));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6100);
+    });
+    expect(compassStatus().getAttribute('data-status')).toBe('unavailable');
+    expect(compassStatus().textContent).toMatch(/not answering/);
+    await act(async () => {
+      fireOrientation({ alpha: 90, absolute: true });
+    });
+    expect(dial().getAttribute('data-live')).toBe('true');
   });
 });

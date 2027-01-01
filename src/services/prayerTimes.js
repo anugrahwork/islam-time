@@ -17,6 +17,7 @@ import {
   PrayerTimes,
   Rounding,
 } from 'adhan';
+import { countryFromCoordinates } from './countryLookup';
 
 const MINUTE_MS = 60 * 1000;
 
@@ -43,12 +44,72 @@ export const KEMENAG = Object.freeze({
   // Rounding: up to the next whole minute, except Terbit, which rounds down.
 });
 
-export const DEFAULT_METHOD = 'kemenag';
+export const DEFAULT_METHOD = 'auto';
 export const DEFAULT_MADHAB = 'shafi';
 
+// Countries pick their own common method, so the app's default is
+// "Automatic by country": it resolves to the method most used in the
+// place's country and always says which one it picked. The table follows
+// PrayTimes.org's "Calculation Methods" region table
+// (https://praytimes.org/docs/methods) — MWL for Europe, the Far East and
+// parts of the US; ISNA for North America; the Egyptian method for Africa,
+// Syria and Lebanon; Umm al-Qura for the Arabian Peninsula; Karachi for
+// Pakistan, Afghanistan, Bangladesh and India; Tehran for Iran — adjusted
+// where adhan ships an official national method for that country
+// (https://github.com/batoulapps/adhan-js METHODS.md): Dubai for the UAE,
+// Qatar, Kuwait, Diyanet for Türkiye, MUIS for Singapore and Malaysia, and
+// the Moonsighting Committee for the UK, which adhan recommends there
+// along with North America. Indonesia is Kemenag RI, the official method
+// (docs/calculation.md); every other country falls back to MWL.
+const COUNTRY_METHODS = Object.freeze({
+  // adhan's national methods, used where their notes and the PrayTimes
+  // region table agree.
+  ID: 'kemenag',
+  SG: 'singapore',
+  MY: 'singapore',
+  TR: 'turkey',
+  AE: 'dubai',
+  QA: 'qatar',
+  KW: 'kuwait',
+  GB: 'moonsighting',
+  IR: 'tehran',
+  // PrayTimes.org region table.
+  US: 'isna',
+  CA: 'isna',
+  PK: 'karachi',
+  AF: 'karachi',
+  BD: 'karachi',
+  IN: 'karachi',
+  EG: 'egypt',
+  SY: 'egypt',
+  LB: 'egypt',
+  SA: 'makkah',
+});
+
+// The concrete method behind "Automatic by country": the per-country table,
+// through the place's ISO code when it has one (a world city or a Kemenag
+// region), through the nearest-country grid for "My location", or the
+// Muslim World League when nothing is known.
+export function resolveMethodId(method, place = {}) {
+  if (isMethod(method) && method !== 'auto') return method;
+  const { countryCode } = place;
+  if (typeof countryCode === 'string' && countryCode) return COUNTRY_METHODS[countryCode] ?? 'mwl';
+  const { latitude, longitude } = place;
+  if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+    const code = countryFromCoordinates(latitude, longitude);
+    if (code) return COUNTRY_METHODS[code] ?? 'mwl';
+  }
+  return 'mwl';
+}
+
+export function isMadhab(id) {
+  return id === 'shafi' || id === 'hanafi';
+}
+
 // Calculation methods offered in Settings. `create` returns fresh adhan
-// parameters; Kemenag is built separately below.
+// parameters; Kemenag and Automatic are built/resolved separately.
 export const METHODS = Object.freeze([
+  { id: 'auto', label: 'Automatic by country', detail: 'Picks the method most used in the country of the place' },
   { id: 'kemenag', label: 'Kemenag RI (Indonesia)', detail: 'Fajr 20°, Isha 18°, 2-minute ihtiyat' },
   { id: 'mwl', label: 'Muslim World League', detail: 'Fajr 18°, Isha 17°', create: () => CalculationMethod.MuslimWorldLeague() },
   { id: 'isna', label: 'ISNA (North America)', detail: 'Fajr 15°, Isha 15°', create: () => CalculationMethod.NorthAmerica() },
@@ -73,10 +134,6 @@ const METHOD_BY_ID = Object.fromEntries(METHODS.map((m) => [m.id, m]));
 
 export function isMethod(id) {
   return typeof id === 'string' && Object.prototype.hasOwnProperty.call(METHOD_BY_ID, id);
-}
-
-export function isMadhab(id) {
-  return id === 'shafi' || id === 'hanafi';
 }
 
 export function methodLabel(id) {
@@ -150,6 +207,10 @@ function methodTimes(method, coordinates, date, madhab) {
 
 // The six times for the calendar date { year, month, day } at the place.
 // Returns Date instants; format them in the place's time zone.
+//
+// `method` must be a concrete method: callers resolve "Automatic by
+// country" with resolveMethodId() first (it needs the place's country).
+// Defensively, 'auto' falls back to the Muslim World League here.
 export function calculateTimes(
   { latitude, longitude },
   calendarDate,
@@ -157,7 +218,7 @@ export function calculateTimes(
 ) {
   const coordinates = new Coordinates(latitude, longitude);
   const date = adhanDate(calendarDate);
-  const chosen = isMethod(method) ? method : DEFAULT_METHOD;
+  const chosen = isMethod(method) && method !== 'auto' ? method : 'mwl';
   const times =
     chosen === 'kemenag'
       ? kemenagTimes(coordinates, date, madhab)

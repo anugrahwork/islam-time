@@ -5,7 +5,7 @@ import { PHASE_IDS, PHASE_LEAD_MINUTES, phaseBoundaries, skyPhaseAt } from '../s
 const MIN = 60 * 1000;
 // Kota Batam, 1 January 2027: Subuh 04:44, Terbit 06:02, Dzuhur 12:11,
 // Ashar 15:35, Maghrib 18:12, Isya 19:26 (WIB).
-const times = calculateTimes({ latitude: 1.12647, longitude: 104.05296 }, { year: 2027, month: 1, day: 1 });
+const times = calculateTimes({ latitude: 1.12647, longitude: 104.05296 }, { year: 2027, month: 1, day: 1 }, { method: 'kemenag' });
 const wib = (hhmm) => new Date(`2027-01-01T${hhmm}:00+07:00`);
 const justBefore = (d) => new Date(d.getTime() - 1);
 
@@ -85,7 +85,7 @@ describe('sky phase selection', () => {
   it('follows the times of the place, not a fixed clock', () => {
     // 1 Jan 2027, same WIB clock: Jakarta's Subuh is 04:19, Batam's 04:44.
     // At 03:30 the pre-dawn sky has begun in Jakarta but not yet in Batam.
-    const jakarta = calculateTimes({ latitude: -6.17291, longitude: 106.8187 }, { year: 2027, month: 1, day: 1 });
+    const jakarta = calculateTimes({ latitude: -6.17291, longitude: 106.8187 }, { year: 2027, month: 1, day: 1 }, { method: 'kemenag' });
     expect(skyPhaseAt(wib('03:30'), jakarta)).toBe('dawn');
     expect(skyPhaseAt(wib('03:30'), times)).toBe('night');
     // Jakarta's Isya is 19:29, Batam's 19:26.

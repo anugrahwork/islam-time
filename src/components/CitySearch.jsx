@@ -1,7 +1,8 @@
 // src/components/CitySearch.jsx
-// Search Indonesia's kabupaten/kota as you type (ARIA combobox with a
-// listbox). The region list is a separate file loaded on first use, and the
-// search runs on the device: nothing typed is sent anywhere.
+// Search the world's cities as you type (ARIA combobox with a listbox).
+// The place list is a separate lazy-loaded chunk (GeoNames cities15000 +
+// Indonesia's 514 Kemenag regions), and the search runs on the device:
+// nothing typed is sent anywhere.
 //
 // Keys: Down/Up move through matches, Enter picks, Escape closes the list
 // (or clears the box when the list is already closed).
@@ -26,7 +27,7 @@ export default function CitySearch({ onChoose }) {
 
   const ensureLoaded = useCallback(() => {
     if (moduleRef.current) return Promise.resolve(moduleRef.current);
-    loadingRef.current ??= import('../services/regionSearch')
+    loadingRef.current ??= import('../services/worldSearch')
       .then((m) => {
         moduleRef.current = m;
         setFailed(false);
@@ -45,7 +46,7 @@ export default function CitySearch({ onChoose }) {
       if (!m) return;
       // Only the latest text counts; older answers are dropped.
       if (inputRef.current && inputRef.current.value !== text) return;
-      const found = m.searchRegions(text, 8);
+      const found = m.searchPlaces(text, 8);
       setResults(found);
       setActive(found.length ? 0 : -1);
       setOpen(text.trim().length > 0);
@@ -94,7 +95,7 @@ export default function CitySearch({ onChoose }) {
   return (
     <div className="relative mt-5">
       <label htmlFor={inputId} className="block text-sm font-semibold text-ink">
-        Search a city or regency in Indonesia
+        Search a city anywhere in the world
       </label>
       <div className="relative mt-1.5">
         <SearchIcon className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-muted" />
@@ -113,7 +114,7 @@ export default function CitySearch({ onChoose }) {
           spellCheck={false}
           enterKeyHint="search"
           maxLength={60}
-          placeholder="Batam, Jakarta Pusat…"
+          placeholder="London, Tokyo, Makkah, Batam…"
           value={query}
           onFocus={ensureLoaded}
           onChange={(e) => {
@@ -126,7 +127,8 @@ export default function CitySearch({ onChoose }) {
         />
       </div>
       <p id={hintId} className="mt-1.5 text-xs text-ink-muted">
-        All 514 kabupaten and kota, with the coordinates Kemenag uses. Works offline.
+        Capitals and major cities everywhere, plus all 514 kabupaten and kota of Indonesia with the coordinates Kemenag
+        uses. Works offline.
       </p>
 
       <ul
@@ -148,12 +150,14 @@ export default function CitySearch({ onChoose }) {
             className={`cursor-pointer px-3 py-2 ${i === active ? 'bg-surface-alt' : ''}`}
           >
             <span className="block font-semibold text-ink">{r.name}</span>
-            <span className="block text-sm text-ink-muted">{r.region}</span>
+            <span className="block text-sm text-ink-muted">
+              {[r.region, r.country].filter(Boolean).join(', ') || '…'}
+            </span>
           </li>
         ))}
         {open && results.length === 0 && (
           <li role="option" aria-selected="false" aria-disabled="true" className="px-3 py-2 text-ink-muted">
-            No matching kabupaten or kota.
+            No matching city or region.
           </li>
         )}
       </ul>

@@ -32,18 +32,28 @@ beforeEach(() => {
 });
 
 describe('settings on this device', () => {
-  it('defaults to Kemenag RI, standard Asr and a sky-following theme', () => {
-    expect(loadSettings()).toEqual({ method: 'kemenag', madhab: 'shafi', theme: 'auto' });
-    expect(DEFAULT_SETTINGS).toEqual({ method: 'kemenag', madhab: 'shafi', theme: 'auto' });
+  it('defaults to Automatic by country, standard Asr and a sky-following theme', () => {
+    expect(loadSettings()).toEqual({ method: 'auto', madhab: 'shafi', theme: 'auto' });
+    expect(DEFAULT_SETTINGS).toEqual({ method: 'auto', madhab: 'shafi', theme: 'auto' });
   });
 
   it('round-trips a saved choice', () => {
     saveSettings({ method: 'mwl', madhab: 'hanafi', theme: 'sunset' });
     expect(loadSettings()).toEqual({ method: 'mwl', madhab: 'hanafi', theme: 'sunset' });
-    expect(JSON.parse(localStorage.getItem(SETTINGS_KEY))).toEqual({ version: 1, method: 'mwl', madhab: 'hanafi', theme: 'sunset' });
+    expect(JSON.parse(localStorage.getItem(SETTINGS_KEY))).toEqual({ version: 2, method: 'mwl', madhab: 'hanafi', theme: 'sunset' });
   });
 
-  it('replaces unknown values with defaults', () => {
+  it('migrates a v1 entry whose method was the old Kemenag default to Automatic', () => {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ version: 1, method: 'kemenag', madhab: 'shafi', theme: 'auto' }));
+    expect(loadSettings()).toEqual({ method: 'auto', madhab: 'shafi', theme: 'auto' });
+  });
+
+  it('keeps an explicitly chosen v1 method', () => {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ version: 1, method: 'makkah', madhab: 'hanafi', theme: 'night' }));
+    expect(loadSettings()).toEqual({ method: 'makkah', madhab: 'hanafi', theme: 'night' });
+  });
+
+  it('rejects unknown or invalid v1 methods with the defaults', () => {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({ version: 1, method: 'x', madhab: 'y', theme: 'z' }));
     expect(loadSettings()).toEqual(DEFAULT_SETTINGS);
   });

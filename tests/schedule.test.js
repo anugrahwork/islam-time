@@ -14,9 +14,9 @@ import { addDays } from '../src/services/time';
 // Subuh 04:44, Terbit 06:02, Dzuhur 12:11, Ashar 15:35, Maghrib 18:12, Isya 19:26.
 const batam = { latitude: 1.12647, longitude: 104.05296 };
 const day = { year: 2027, month: 1, day: 1 };
-const today = calculateTimes(batam, day);
-const yesterday = calculateTimes(batam, addDays(day, -1));
-const tomorrow = calculateTimes(batam, addDays(day, 1));
+const today = calculateTimes(batam, day, { method: 'kemenag' });
+const yesterday = calculateTimes(batam, addDays(day, -1), { method: 'kemenag' });
+const tomorrow = calculateTimes(batam, addDays(day, 1), { method: 'kemenag' });
 const wib = (hhmmss, date = '2027-01-01') => new Date(`${date}T${hhmmss}+07:00`);
 
 describe('next and previous prayer', () => {
